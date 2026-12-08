@@ -38,7 +38,28 @@ export function demoGenesis(campaign) {
       `capó abierto, herramientas tiradas en el piso y, sobre la pared, alguien escribió con aerosol: NO RESPONDAN. ` +
       `Desde el fondo del pasillo principal llega un sonido rítmico, metálico, paciente. Tres golpes. Silencio. Tres golpes.`,
     suggestions: ['Reviso la camioneta', 'Sigo el sonido por el pasillo', 'Leo la pared de cerca'],
+    // Solo se usan si la partida incluye Murder mystery.
+    suspects: [
+      { name: 'Irene Sosa', desc: 'Directora de la base; dio la orden de perforar.' },
+      { name: 'Bruno Ledesma', desc: 'Geólogo; discutió con Irene la noche del incidente.' },
+      { name: 'Raúl Paz', desc: 'Técnico de comunicaciones; era el único que sabía desarmar la radio.' },
+    ],
+    culprit: 'Irene Sosa',
   };
+}
+
+export function demoAccusation(campaign, result) {
+  return result.correct
+    ? {
+        narration:
+          'Ponés las pistas en orden: los fusibles sacados con cuidado, la firma en el registro, las cámaras. Irene no rompió la radio por miedo: la desarmó para que nadie pudiera responderle a la voz, y encerró a Bruno con la criatura para ganar tiempo. Del otro lado de la compuerta, su voz se quiebra: "Alguien tenía que decidir".',
+        ending: { text: 'Con la verdad en la mano, la extracción llega a tiempo. El informe oficial habla de un accidente. El tuyo, no.' },
+      }
+    : {
+        narration:
+          `Señalás a ${result.accused} y por un momento todo parece encajar. Hasta que encontrás la libreta de Irene: la orden, los fusibles, la compuerta. Para cuando lo entendés, la voz ya aprendió a imitar la tuya.`,
+        ending: { text: `La culpable era ${result.culprit}. Nadie volvió a saber de la estación Vigía.` },
+      };
 }
 
 const BEATS = [

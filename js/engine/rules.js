@@ -1,7 +1,7 @@
 // Motor de reglas: personaje, atributos y validación de todo lo que la IA propone.
 // La IA nunca toca el estado directamente: propone efectos y este módulo decide qué se aplica.
 
-import { getTheme } from './themes.js';
+import { resourceDefs, hasMechanic, campaignThemes } from './themes.js';
 
 export const STATS = [
   { id: 'fuerza', label: 'Fuerza', hint: 'forzar, cargar, pelear, resistir el dolor' },
@@ -68,9 +68,9 @@ export function createCharacter({ name, archetypeId, stats, background, backgrou
   };
 }
 
-export function startingResources(themeId) {
+export function startingResources(themeIdsList) {
   const out = {};
-  for (const r of getTheme(themeId).resources || []) out[r.id] = r.start;
+  for (const r of resourceDefs(Array.isArray(themeIdsList) ? themeIdsList : [themeIdsList])) out[r.id] = r.start;
   return out;
 }
 
@@ -110,7 +110,8 @@ export function applyEffects(campaign, effects) {
   const rejected = [];
   if (!Array.isArray(effects)) return { applied, rejected };
   const ch = campaign.character;
-  const theme = getTheme(campaign.theme);
+  const defs = resourceDefs(campaign);
+  const usesSanity = hasMechanic(campaign, 'cordura');
 
   for (const raw of effects.slice(0, 10)) {
     if (!raw || typeof raw !== 'object') continue;
@@ -125,6 +126,7 @@ export function applyEffects(campaign, effects) {
         break;
       }
       case 'sanity': {
+        if (!usesSanity) { rejected.push('esta partida no usa cordura'); break; }
         const amt = clampInt(raw.amount, LIMITS.sanity);
         if (!amt) break;
         const before = ch.sanity;
@@ -133,9 +135,11 @@ export function applyEffects(campaign, effects) {
         break;
       }
       case 'resource': {
-        const def = (theme.resources || []).find((r) => r.id === raw.name || r.label.toLowerCase() === String(raw.name || '').toLowerCase());
+        const name = String(raw.name || '').toLowerCase();
+        const def = defs.find((r) => r.id === name || r.label.toLowerCase() === name);
         if (!def) { rejected.push(`recurso desconocido: ${raw.name}`); break; }
-        const amt = clampInt(raw.amount, LIMITS.resource);
+        // Recursos en % (0-100) aceptan saltos grandes; los de pocas unidades, como mucho ±3.
+        const amt = clampInt(raw.amount, def.max >= 100 ? LIMITS.resource : [-3, 3]);
         if (!amt) break;
         const before = campaign.resources[def.id] ?? def.start;
         const after = Math.min(def.max, Math.max(0, before + amt));
@@ -191,6 +195,53 @@ export function applyEffects(campaign, effects) {
 export function checkEnding(campaign) {
   const ch = campaign.character;
   if (ch.hp <= 0) return { kind: 'muerte', title: 'Fin: no sobreviviste', text: `${ch.name} cayó y no volvió a levantarse.` };
-  if (ch.sanity <= 0) return { kind: 'locura', title: 'Fin: perdiste la cordura', text: `La mente de ${ch.name} se quebró. Lo que vio ya no la/lo deja volver.` };
+  if (hasMechanic(campaign, 'cordura') && ch.sanity <= 0) return { kind: 'locura', title: 'Fin: perdiste la cordura', text: `La mente de ${ch.name} se quebró. Lo que vio ya no la/lo deja volver.` };
   return null;
+}
+
+/**
+ * Mantenimiento automático (Supervivencia): cada N escenas se consumen provisiones.
+ * Si una provisión está en 0, el personaje pierde vida. Lo decide el motor, no la IA.
+ */
+export function applyUpkeep(campaign) {
+  const applied = [];
+  for (const t of campaignThemes(campaign)) {
+    const u = t.upkeep;
+    if (!u || campaign.turn === 0 || campaign.turn % u.every !== 0) continue;
+    for (const [id, amount] of Object.entries(u.consume)) {
+      const before = campaign.resources[id] ?? 0;
+      if (before > 0) {
+        campaign.resources[id] = Math.max(0, before - amount);
+        const def = resourceDefs(campaign).find((r) => r.id === id);
+        applied.push(`−${before - campaign.resources[id]} ${def?.label || id} (pasa el tiempo)`);
+      } else {
+        const ch = campaign.character;
+        const lost = Math.min(1, ch.hp);
+        ch.hp -= lost;
+        if (lost) applied.push(`−1 Vida (${u.starving[id]})`);
+      }
+    }
+  }
+  return applied;
+}
+
+/** Normaliza un nombre para comparar sospechosos sin importar mayúsculas, tildes ni títulos. */
+export function normName(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\b(el|la|los|las|dr|dra|sr|sra|srta|don|dona|doctor|doctora|senor|senora)\.?\s+/g, '')
+    .replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+export const MIN_CLUES_TO_ACCUSE = 2;
+
+/** Resuelve una acusación contra el culpable fijado al crear la historia. */
+export function resolveAccusation(campaign, suspectName) {
+  const m = campaign.mystery;
+  if (!m || !m.culprit) throw new Error('Esta partida no tiene un misterio para resolver.');
+  if (m.accused) throw new Error('Ya hiciste tu acusación.');
+  const suspect = m.suspects.find((x) => normName(x.name) === normName(suspectName));
+  if (!suspect) throw new Error('Ese sospechoso no está en el tablero.');
+  const correct = normName(suspect.name) === normName(m.culprit);
+  m.accused = suspect.name;
+  return { correct, accused: suspect.name, culprit: m.culprit };
 }

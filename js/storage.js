@@ -1,7 +1,7 @@
 // Guardado local: IndexedDB para las campañas (con respaldo en localStorage si no hay IndexedDB),
 // localStorage para los ajustes. Nada sale del dispositivo salvo los llamados a la IA.
 
-import { validateImported } from './engine/campaign.js';
+import { validateImported, normalizeCampaign } from './engine/campaign.js';
 
 const DB_NAME = 'quimera';
 const STORE = 'campaigns';
@@ -68,14 +68,14 @@ export async function saveCampaign(campaign) {
 
 export async function loadCampaign(id) {
   const db = await openDB();
-  if (db) return tx(db, 'readonly', (s) => s.get(id));
-  return fallbackRead()[id] || null;
+  const raw = db ? await tx(db, 'readonly', (s) => s.get(id)) : fallbackRead()[id];
+  return raw ? normalizeCampaign(raw) : null;
 }
 
 export async function listCampaigns() {
   const db = await openDB();
   const all = db ? await tx(db, 'readonly', (s) => s.getAll()) : Object.values(fallbackRead());
-  return (all || []).sort((a, b) => b.updatedAt - a.updatedAt);
+  return (all || []).map(normalizeCampaign).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function deleteCampaign(id) {

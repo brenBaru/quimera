@@ -1,11 +1,11 @@
 // Quimera — interfaz. Vistas simples renderizadas con plantillas; el estado vive en `ui`.
 
 import { icons } from './ui/icons.js';
-import { THEMES, getTheme } from './engine/themes.js';
-import { STATS, ARCHETYPES, getArchetype, adjustStat, pointsLeft, hpMax, sanityMax, createCharacter } from './engine/rules.js';
+import { THEMES, MAX_THEMES, getTheme, campaignThemes, resourceDefs, hasMechanic, themeLabel } from './engine/themes.js';
+import { STATS, ARCHETYPES, getArchetype, adjustStat, pointsLeft, hpMax, sanityMax, createCharacter, MIN_CLUES_TO_ACCUSE } from './engine/rules.js';
 import { createCampaign, addLog } from './engine/campaign.js';
 import { rollDie, OUTCOME_LABEL } from './engine/dice.js';
-import { genesis, playTurn, maybeSummarize } from './oracle/oracle.js';
+import { genesis, playTurn, maybeSummarize, accuse } from './oracle/oracle.js';
 import { PROVIDERS, resolveSettings, testConnection } from './oracle/providers.js';
 import * as store from './storage.js';
 
@@ -29,7 +29,11 @@ const ui = {
   settingsDraft: null,
   testResult: null,
   confirmDelete: null,
+  confirmAccuse: null,
 };
+
+const SKIN_COLOR = { 'theme-terror': '#0b0a0a', 'theme-scifi': '#061214', 'theme-superv': '#11130e', 'theme-misterio': '#14111a' };
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 // ——— utilidades ———
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -90,7 +94,7 @@ function viewHome() {
     ? `<button class="card card-hero" data-action="open" data-id="${esc(active.id)}">
         <div class="row-between"><span class="badge">Tu turno</span><span class="small muted">Guardado ${esc(ago(active.updatedAt))}</span></div>
         <div class="title">${esc(active.title)}</div>
-        <div class="small muted">${esc(getTheme(active.theme).label)} · ${esc(active.character.name)}, ${esc(active.character.archetypeLabel)}</div>
+        <div class="small muted">${esc(themeLabel(active))} · ${esc(active.character.name)}, ${esc(active.character.archetypeLabel)}</div>
         <div class="progress"><span style="width:${Math.min(100, Math.round((active.turn / 25) * 100))}%"></span></div>
         <div class="row-between small muted"><span>Escena ${active.turn + 1}${active.scene ? ' · ' + esc(active.scene) : ''}</span><span>Solitario</span></div>
       </button>`
@@ -100,7 +104,7 @@ function viewHome() {
       <div class="list-item">
         <button class="meta" style="background:none;border:0;padding:0;text-align:left;color:inherit" data-action="open" data-id="${esc(c.id)}">
           <strong>${esc(c.title)}</strong>
-          <span class="small muted">${esc(getTheme(c.theme).label)} · ${c.status === 'terminada' ? esc(c.ending?.title || 'Terminada') : 'Escena ' + (c.turn + 1)} · ${esc(ago(c.updatedAt))}</span>
+          <span class="small muted">${esc(themeLabel(c))} · ${c.status === 'terminada' ? esc(c.ending?.title || 'Terminada') : 'Escena ' + (c.turn + 1)} · ${esc(ago(c.updatedAt))}</span>
         </button>
         ${ui.confirmDelete === c.id
           ? `<button class="btn btn-danger" style="min-height:40px;padding:0 12px;font-size:13px" data-action="delete" data-id="${esc(c.id)}">¿Borrar?</button>`
@@ -126,45 +130,47 @@ function viewHome() {
 }
 
 function newDraft() {
-  const theme = THEMES.terror;
   const arch = ARCHETYPES[0];
   return {
-    theme: 'terror',
+    themes: ['terror'],
     rulesMode: 'estricto',
     seed: '',
-    seedPlaceholder: theme.seedExamples[Math.floor(Math.random() * theme.seedExamples.length)],
+    seedPlaceholder: pick(THEMES.terror.seedExamples),
     name: '',
     archetype: arch.id,
     stats: { ...arch.stats },
-    bgQuestion: theme.backgroundQuestions[Math.floor(Math.random() * theme.backgroundQuestions.length)],
+    bgQuestion: '',
+    bgFor: '',
     background: '',
   };
 }
 
 function viewNew() {
   const d = ui.draft;
-  const theme = getTheme(d.theme);
-  const chips = Object.values(THEMES).map((t) =>
-    t.enabled
-      ? `<button class="chip" aria-pressed="${t.id === d.theme}" data-action="theme" data-id="${t.id}">${esc(t.label)}</button>`
-      : `<button class="chip" disabled aria-pressed="false">${esc(t.label)} <span class="soon">pronto</span></button>`,
-  ).join('');
+  const chosen = d.themes.map(getTheme);
+  const chips = Object.values(THEMES).map((t) => {
+    if (!t.enabled) return `<button class="chip" disabled aria-pressed="false">${esc(t.label)} <span class="soon">pronto</span></button>`;
+    const i = d.themes.indexOf(t.id);
+    const full = i === -1 && d.themes.length >= MAX_THEMES;
+    return `<button class="chip" aria-pressed="${i !== -1}" data-action="theme" data-id="${t.id}" ${full ? 'aria-disabled="true"' : ''}>${i !== -1 ? `<span class="order">${i + 1}</span>` : ''}${esc(t.label)}</button>`;
+  }).join('');
+  const mech = chosen.flatMap((t) => t.mechanics.map((m) => ({ ...m, theme: t.label })));
   return `<div class="screen">
     <header class="topbar"><button class="icon-btn" data-action="home" aria-label="Volver">${icons.back}</button><h1>Nueva aventura</h1></header>
     <main class="content">
       <div class="stack">
-        <div class="row-between"><span class="label">Temática</span><span class="small muted">En el MVP: Terror</span></div>
+        <div class="row-between"><span class="label">Temáticas</span><span class="small muted">Elegí hasta ${MAX_THEMES}</span></div>
         <div class="chips">${chips}</div>
+        <span class="help">La <b>1</b> es la principal: define la estética de la partida (${esc(chosen[0].label)}). Las demás suman sus mecánicas a la historia.</span>
       </div>
       <div class="card stack">
         <strong style="font-size:14px">Mecánicas que se activan</strong>
-        <div class="mechanics">${theme.mechanics.map((m) => `<div><span><b>${esc(m.label)}</b> <span class="muted">· ${esc(m.desc)}</span></span></div>`).join('')}
-          ${(theme.resources || []).map((r) => `<div><span><b>${esc(r.label)}</b> <span class="muted">· se gasta; sin luz todo es más difícil</span></span></div>`).join('')}</div>
+        <div class="mechanics">${mech.map((m) => `<div><span><b>${esc(m.label)}</b> <span class="muted">· ${esc(m.desc)}</span></span></div>`).join('')}</div>
       </div>
       <div class="field">
         <label for="seed">Idea para la historia (opcional)</label>
         <textarea id="seed" class="textarea" data-bind="seed" maxlength="400" placeholder="${esc(d.seedPlaceholder)}">${esc(d.seed)}</textarea>
-        <span class="help">Dejalo vacío y el Oráculo te sorprende.</span>
+        <span class="help">Dejalo vacío y el Oráculo te sorprende${isDemo() && (d.themes.length > 1 || d.themes[0] !== 'terror') ? '. <b>Ojo:</b> el modo demo siempre juega la misma historia de terror y solo le suma las mecánicas; para historias nuevas configurá la IA en Ajustes' : ''}.</span>
       </div>
       <div class="stack">
         <span class="label">Estilo de reglas</span>
@@ -193,7 +199,7 @@ function viewCharacter() {
       <div class="stack">
         <span class="label">Especialidad</span>
         <div class="arch-grid">${ARCHETYPES.map((a) => `<button aria-pressed="${a.id === d.archetype}" data-action="arch" data-id="${a.id}">${esc(a.label)}</button>`).join('')}</div>
-        <span class="help">Empezás con: ${esc(getArchetype(d.archetype).items.join(', '))}.</span>
+        <span class="help">Empezás con: ${esc([...new Set([...getArchetype(d.archetype).items, ...d.themes.flatMap((id) => THEMES[id].items || [])])].join(', '))}.</span>
       </div>
       <div class="stack">
         <div class="row-between"><span class="label">Atributos</span><span class="small" style="color:#f0c46a">${left} ${left === 1 ? 'punto libre' : 'puntos libres'}</span></div>
@@ -204,7 +210,7 @@ function viewCharacter() {
             <span class="val">${d.stats[s.id]}</span>
             <button class="step" data-action="stat" data-id="${s.id}" data-delta="1" aria-label="Sumar ${esc(s.label)}" ${left <= 0 || d.stats[s.id] >= 5 ? 'disabled' : ''}>+</button>
           </div>`).join('')}
-          <div class="derived"><span>Vida: ${hpMax(d.stats)}</span><span>Cordura: ${sanityMax(d.stats)}</span><span>Tirada: d20 + atributo</span></div>
+          <div class="derived"><span>Vida: ${hpMax(d.stats)}</span>${d.themes.includes('terror') ? `<span>Cordura: ${sanityMax(d.stats)}</span>` : ''}<span>Tirada: d20 + atributo</span></div>
         </div>
       </div>
       <div class="field">
@@ -253,9 +259,6 @@ function renderEntry(e, i, log) {
 function viewGame() {
   const c = ui.campaign;
   const ch = c.character;
-  const theme = getTheme(c.theme);
-  const res = (theme.resources || [])[0];
-  const resVal = res ? c.resources[res.id] ?? res.start : 0;
   const pct = (a, b) => Math.max(0, Math.min(100, Math.round((a / b) * 100)));
   const visible = ui.hideFrom == null ? c.log : c.log.slice(0, ui.hideFrom);
   const active = c.status === 'activa';
@@ -283,12 +286,17 @@ function viewGame() {
     <header class="topbar">
       <button class="icon-btn" data-action="home" aria-label="Volver a la mesa">${icons.back}</button>
       <div class="game-title"><strong>${esc(c.title)}</strong><span>Escena ${c.turn + 1}${c.scene ? ' · ' + esc(c.scene) : ''} · Guardado</span></div>
+      ${c.mystery && active ? `<button class="icon-btn bordered" data-action="sheet" aria-label="Tablero de sospechosos">${icons.board}</button>` : ''}
       <button class="icon-btn" data-action="sheet" aria-label="Personaje, inventario y opciones">${icons.menu}</button>
     </header>
     <div class="bars">
       <div class="bar${ch.hp <= 3 ? ' low' : ''}"><span class="k">Vida</span><span class="v">${ch.hp} / ${ch.hpMax}</span><div class="track"><span style="width:${pct(ch.hp, ch.hpMax)}%"></span></div></div>
-      <div class="bar sanity${ch.sanity <= 3 ? ' low' : ''}"><span class="k">Cordura</span><span class="v">${ch.sanity} / ${ch.sanityMax}</span><div class="track"><span style="width:${pct(ch.sanity, ch.sanityMax)}%"></span></div></div>
-      ${res ? `<div class="bar${resVal <= 20 ? ' low' : ''}"><span class="k">${esc(res.label)}</span><span class="v">${resVal}${esc(res.unit)}</span><div class="track"><span style="width:${pct(resVal, res.max)}%"></span></div></div>` : ''}
+      ${hasMechanic(c, 'cordura') ? `<div class="bar warn${ch.sanity <= 3 ? ' low' : ''}"><span class="k">Cordura</span><span class="v">${ch.sanity} / ${ch.sanityMax}</span><div class="track"><span style="width:${pct(ch.sanity, ch.sanityMax)}%"></span></div></div>` : ''}
+      ${resourceDefs(c).map((r) => {
+        const v = c.resources[r.id] ?? r.start;
+        return `<div class="bar${pct(v, r.max) <= 20 ? ' low' : ''}"><span class="k">${esc(r.label)}</span><span class="v">${v}${r.unit ? esc(r.unit) : ' / ' + r.max}</span><div class="track"><span style="width:${pct(v, r.max)}%"></span></div></div>`;
+      }).join('')}
+      ${c.mystery ? `<div class="bar"><span class="k">Pistas</span><span class="v">${c.clues.length}${c.mystery.accused ? '' : c.clues.length < MIN_CLUES_TO_ACCUSE ? ` / ${MIN_CLUES_TO_ACCUSE}` : ' · podés acusar'}</span><div class="track"><span style="width:${pct(Math.min(c.clues.length, MIN_CLUES_TO_ACCUSE), MIN_CLUES_TO_ACCUSE)}%"></span></div></div>` : ''}
     </div>
     <div class="log" id="log" aria-live="polite">${visible.map((e, i) => renderEntry(e, i, c.log)).join('')}${thinking}${error}</div>
     ${suggestions}
@@ -310,6 +318,7 @@ function viewSheet() {
       </div>
       <div class="stack"><span class="label">Inventario</span>
         ${c.inventory.length ? `<ul>${c.inventory.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<span class="small muted">Nada.</span>'}</div>
+      ${viewBoard()}
       <div class="stack"><span class="label">Pistas</span>
         ${c.clues.length ? `<ul>${c.clues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<span class="small muted">Todavía ninguna.</span>'}</div>
       ${c.bible.premise ? `<div class="stack"><span class="label">Premisa</span><span class="small">${esc(c.bible.premise)}</span></div>` : ''}
@@ -320,6 +329,24 @@ function viewSheet() {
       <button class="btn btn-block" data-action="close-sheet">Cerrar</button>
     </div>
   </div>`;
+}
+
+function viewBoard() {
+  const c = ui.campaign;
+  const m = c.mystery;
+  if (!m) return '';
+  const can = c.status === 'activa' && !m.accused && c.clues.length >= MIN_CLUES_TO_ACCUSE && !ui.busy;
+  const note = m.accused
+    ? `Acusaste a ${esc(m.accused)}.`
+    : c.clues.length < MIN_CLUES_TO_ACCUSE
+      ? `Necesitás al menos ${MIN_CLUES_TO_ACCUSE} pistas para acusar (tenés ${c.clues.length}).`
+      : 'Tenés una sola acusación. Tocá Acusar dos veces para confirmar.';
+  return `<div class="stack"><span class="label">Tablero de sospechosos</span>
+    <div class="suspects">${m.suspects.map((x) => `<div class="suspect">
+      <div class="meta"><strong>${esc(x.name)}</strong>${x.desc ? `<span class="small muted">${esc(x.desc)}</span>` : ''}</div>
+      ${can ? `<button class="btn ${ui.confirmAccuse === x.name ? 'btn-primary' : ''}" style="min-height:40px;padding:0 12px;font-size:13px" data-action="accuse" data-name="${esc(x.name)}">${ui.confirmAccuse === x.name ? '¿Seguro?' : 'Acusar'}</button>` : ''}
+    </div>`).join('')}</div>
+    <span class="help">${note}</span></div>`;
 }
 
 function viewSettings() {
@@ -374,9 +401,9 @@ function viewThreshold() {
 const VIEWS = { home: viewHome, new: viewNew, character: viewCharacter, game: viewGame, settings: viewSettings };
 
 function render() {
-  const skin = ui.view === 'game' && ui.campaign ? getTheme(ui.campaign.theme).skin : '';
+  const skin = ui.view === 'game' && ui.campaign ? campaignThemes(ui.campaign)[0].skin : '';
   document.body.className = skin || '';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', skin ? '#0b0a0a' : '#12100e');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', SKIN_COLOR[skin] || '#12100e');
   $app.innerHTML = (VIEWS[ui.view] || viewHome)() + viewThreshold();
   if (ui.view === 'game') {
     const log = document.getElementById('log');
@@ -417,7 +444,7 @@ async function crossThreshold() {
   const start = Date.now();
   try {
     const character = createCharacter({ name: d.name, archetypeId: d.archetype, stats: d.stats, background: d.background, backgroundQuestion: d.bgQuestion });
-    const campaign = createCampaign({ theme: d.theme, rulesMode: d.rulesMode, seed: d.seed, character });
+    const campaign = createCampaign({ themes: d.themes, rulesMode: d.rulesMode, seed: d.seed, character });
     await genesis(campaign, ui.settings);
     await store.saveCampaign(campaign);
     // Que la transición se vea aunque la IA responda rapidísimo.
@@ -503,9 +530,43 @@ const actions = {
     toast('Partida borrada.');
     refreshHome();
   },
-  theme: (el) => { ui.draft.theme = el.dataset.id; render(); },
+  theme: (el) => {
+    const d = ui.draft;
+    const id = el.dataset.id;
+    if (d.themes.includes(id)) {
+      if (d.themes.length === 1) return toast('Elegí al menos una temática.');
+      d.themes = d.themes.filter((x) => x !== id);
+    } else {
+      if (d.themes.length >= MAX_THEMES) return toast(`Hasta ${MAX_THEMES} temáticas. Sacá una para cambiarla.`);
+      d.themes = [...d.themes, id];
+    }
+    d.seedPlaceholder = pick(getTheme(d.themes[0]).seedExamples);
+    render();
+  },
   rules: (el) => { ui.draft.rulesMode = el.dataset.id; render(); },
-  'to-character': () => go('character'),
+  'to-character': () => {
+    const d = ui.draft;
+    // La pregunta de trasfondo sale de la temática principal; se mantiene si no cambió.
+    if (d.bgFor !== d.themes[0]) { d.bgQuestion = pick(getTheme(d.themes[0]).backgroundQuestions); d.bgFor = d.themes[0]; }
+    go('character');
+  },
+  accuse: async (el) => {
+    const name = el.dataset.name;
+    if (ui.confirmAccuse !== name) { ui.confirmAccuse = name; render(); return; }
+    ui.confirmAccuse = null;
+    ui.sheet = false;
+    ui.busy = true;
+    ui.error = null;
+    render();
+    try {
+      await accuse(ui.campaign, name, ui.settings);
+      await save();
+    } catch (e) {
+      ui.error = { message: e.message || 'Algo salió mal.', retryable: false };
+    }
+    ui.busy = false;
+    render();
+  },
   'back-new': () => go('new'),
   arch: (el) => {
     const a = getArchetype(el.dataset.id);
@@ -575,6 +636,7 @@ $app.addEventListener('click', (ev) => {
   // Clics dentro de la hoja no la cierran.
   if (el.dataset.action === 'close-sheet' && el.classList.contains('sheet-backdrop') && ev.target.closest('[data-stop]')) return;
   if (ui.confirmDelete && el.dataset.action !== 'delete') ui.confirmDelete = null;
+  if (ui.confirmAccuse && el.dataset.action !== 'accuse') ui.confirmAccuse = null;
   const fn = actions[el.dataset.action];
   if (fn) { ev.preventDefault(); fn(el); }
 });

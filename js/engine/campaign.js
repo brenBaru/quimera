@@ -2,6 +2,7 @@
 // sirve de guardado, de recap y de contexto para el Oráculo.
 
 import { startingResources, getArchetype } from './rules.js';
+import { THEMES, MAX_THEMES } from './themes.js';
 
 export const SAVE_VERSION = 1;
 
@@ -11,21 +12,28 @@ function uid() {
   return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function createCampaign({ theme, rulesMode, seed, character }) {
+export function createCampaign({ themes, theme, rulesMode, seed, character }) {
   const now = Date.now();
+  let ids = (Array.isArray(themes) ? themes : [theme || 'terror']).filter((id) => THEMES[id]?.enabled);
+  ids = [...new Set(ids)].slice(0, MAX_THEMES);
+  if (!ids.length) ids = ['terror'];
+  const items = [...getArchetype(character.archetype).items];
+  for (const id of ids) for (const it of THEMES[id].items || []) if (!items.includes(it)) items.push(it);
   return {
     id: uid(),
     saveVersion: SAVE_VERSION,
     createdAt: now,
     updatedAt: now,
     title: 'Historia sin título',
-    theme,
+    theme: ids[0], // temática principal (define la estética)
+    themes: ids,
     rulesMode: rulesMode === 'narrativo' ? 'narrativo' : 'estricto',
     seed: (seed || '').trim().slice(0, 400),
     character,
-    inventory: [...getArchetype(character.archetype).items],
+    inventory: items,
     clues: [],
-    resources: startingResources(theme),
+    resources: startingResources(ids),
+    mystery: null, // { suspects: [{name, desc}], culprit, accused } — el culpable nunca se muestra
     bible: {
       premise: '',
       secret: '', // la verdad oculta: nunca se muestra en la interfaz
@@ -65,11 +73,22 @@ export function validateImported(obj) {
   for (const k of required) if (!(k in obj)) throw new Error(`Al archivo le falta "${k}".`);
   if (!Array.isArray(obj.log)) throw new Error('El registro de la partida está dañado.');
   if (obj.saveVersion > SAVE_VERSION) throw new Error('La partida es de una versión más nueva de Quimera.');
-  return {
+  return normalizeCampaign(obj);
+}
+
+/** Pone al día partidas guardadas con versiones anteriores (antes había una sola temática). */
+export function normalizeCampaign(obj) {
+  const c = {
     ...obj,
     inventory: Array.isArray(obj.inventory) ? obj.inventory : [],
     clues: Array.isArray(obj.clues) ? obj.clues : [],
-    resources: obj.resources || startingResources(obj.theme),
     suggestions: Array.isArray(obj.suggestions) ? obj.suggestions : [],
+    mystery: obj.mystery || null,
   };
+  if (!Array.isArray(c.themes) || !c.themes.length) c.themes = [c.theme || 'terror'];
+  c.themes = c.themes.filter((id) => THEMES[id]?.enabled).slice(0, MAX_THEMES);
+  if (!c.themes.length) c.themes = ['terror'];
+  c.theme = c.themes[0];
+  c.resources = { ...startingResources(c.themes), ...(obj.resources || {}) };
+  return c;
 }

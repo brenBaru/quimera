@@ -1,27 +1,44 @@
 // Prompts del Oráculo. El contrato es siempre JSON: el motor valida todo lo que vuelve.
 
 import { STATS } from '../engine/rules.js';
-import { getTheme } from '../engine/themes.js';
+import { campaignThemes, resourceDefs, hasMechanic, hasTheme } from '../engine/themes.js';
 
 const STYLE = `Escribís en español rioplatense (voseo: "ves", "tenés", "hacés"), en segunda persona, dirigiéndote al personaje jugador.
 Prosa evocadora pero concreta. Sin listas ni títulos dentro de la narración. No uses emojis.`;
 
 const STAT_GUIDE = STATS.map((s) => `- ${s.id}: ${s.hint}`).join('\n');
 
-const EFFECTS_GUIDE = `Efectos posibles (el motor los valida y los limita):
-- {"type":"hp","amount":-2}  (daño físico, entre -4 y +3)
-- {"type":"sanity","amount":-1}  (horror, entre -3 y +2)
-- {"type":"resource","name":"luz","amount":-10}  (batería de la linterna en %, entre -30 y +30)
-- {"type":"item_add","item":"Llave oxidada"} / {"type":"item_remove","item":"Linterna"}
-- {"type":"clue","text":"El diario menciona un 'tercer turno' que nadie recuerda"}
-- {"type":"condition_add","name":"Herido"} / {"type":"condition_remove","name":"Herido"}
-Usá efectos con criterio: no todo turno los necesita. Solo quitá objetos que el personaje realmente tiene.`;
+function effectsGuide(campaign) {
+  const lines = ['Efectos posibles (el motor los valida y los limita):', '- {"type":"hp","amount":-2}  (daño físico, entre -4 y +3)'];
+  if (hasMechanic(campaign, 'cordura')) lines.push('- {"type":"sanity","amount":-1}  (horror, entre -3 y +2)');
+  for (const r of resourceDefs(campaign)) {
+    const range = r.max >= 100 ? 'entre -30 y +30' : `entre -${Math.min(3, r.max)} y +${Math.min(3, r.max)}`;
+    lines.push(`- {"type":"resource","name":"${r.id}","amount":-1}  (${r.label}${r.unit ? ' en ' + r.unit : ''}, máximo ${r.max}, ${range})`);
+  }
+  lines.push(
+    '- {"type":"item_add","item":"Llave oxidada"} / {"type":"item_remove","item":"Linterna"}',
+    '- {"type":"clue","text":"El diario menciona un \'tercer turno\' que nadie recuerda"}',
+    '- {"type":"condition_add","name":"Herido"} / {"type":"condition_remove","name":"Herido"}',
+    'Usá efectos con criterio: no todo turno los necesita. Solo quitá objetos que el personaje realmente tiene.',
+  );
+  if (resourceDefs(campaign).some((r) => r.id === 'raciones'))
+    lines.push('Las raciones y el agua se consumen solas cada 3 escenas (lo hace el motor): no las descuentes por rutina, solo por hechos.');
+  if (hasTheme(campaign, 'misterio'))
+    lines.push('En el misterio, cada pista importante va como efecto "clue". El jugador necesita pistas para poder acusar.');
+  return lines.join('\n');
+}
+
+function themesIntro(campaign) {
+  const list = campaignThemes(campaign);
+  const names = list.map((t) => t.label).join(', ');
+  const mix = list.length > 1 ? `Mezcla de temáticas: ${names}. La principal es ${list[0].label}; integrá las demás de forma coherente en una sola historia.` : `Temática: ${names}.`;
+  return `${mix}\n${list.map((t) => `- ${t.label}: ${t.tone}`).join('\n')}`;
+}
 
 export function systemPrompt(campaign) {
-  const theme = getTheme(campaign.theme);
   const strict = campaign.rulesMode !== 'narrativo';
   return `Sos EL ORÁCULO, el director de juego de una partida de rol en solitario.
-Temática: ${theme.label}. ${theme.tone || ''}
+${themesIntro(campaign)}
 
 ${STYLE}
 
@@ -41,9 +58,9 @@ ${STAT_GUIDE}
 5. No hables por el personaje ni decidas sus acciones; describí el mundo y las consecuencias.
 6. Cada respuesta: 60 a 140 palabras de narración. Terminá dejando algo a lo que reaccionar.
 7. La historia debe avanzar hacia un desenlace en unas 20-30 escenas. Cuando el jugador resuelva
-   el misterio o escape, marcá "ending" con un cierre. El motor se encarga de la muerte y la locura.
+   el conflicto o escape, marcá "ending" con un cierre. El motor se encarga de la muerte, la locura${hasTheme(campaign, 'misterio') ? ' y la acusación del culpable (nunca termines la historia por resolver el crimen: eso lo hace el jugador acusando)' : ''}.
 
-${EFFECTS_GUIDE}
+${effectsGuide(campaign)}
 
 FORMATO DE RESPUESTA: devolvé SOLO un objeto JSON, sin texto alrededor.
 Sin tirada:
@@ -59,12 +76,12 @@ Con tirada:
 
 function characterBlock(c) {
   const ch = c.character;
-  const theme = getTheme(c.theme);
-  const res = (theme.resources || []).map((r) => `${r.label} (${r.id}) ${c.resources[r.id] ?? r.start}${r.unit}`).join(', ');
+  const res = resourceDefs(c).map((r) => `${r.label} (${r.id}) ${c.resources[r.id] ?? r.start}${r.unit}`).join(', ');
+  const sanity = hasMechanic(c, 'cordura') ? `, Cordura ${ch.sanity}/${ch.sanityMax}` : '';
   return [
     `PERSONAJE: ${ch.name}, especialidad ${ch.archetypeLabel}.`,
     `Atributos: ${STATS.map((s) => `${s.id} ${ch.stats[s.id]}`).join(', ')}.`,
-    `Vida ${ch.hp}/${ch.hpMax}, Cordura ${ch.sanity}/${ch.sanityMax}${res ? ', ' + res : ''}.`,
+    `Vida ${ch.hp}/${ch.hpMax}${sanity}${res ? ', ' + res : ''}.`,
     ch.conditions?.length ? `Estados: ${ch.conditions.join(', ')}.` : '',
     `Inventario: ${c.inventory.length ? c.inventory.join(', ') : 'nada'}.`,
     ch.background ? `Trasfondo — ${ch.backgroundQuestion} ${ch.background}` : '',
@@ -87,7 +104,12 @@ export function renderLog(entries) {
 
 export const RECENT_ENTRIES = 12;
 
-export function turnMessages(campaign, action) {
+function mysteryBlock(c) {
+  if (!c.mystery?.suspects?.length) return '';
+  return `SOSPECHOSOS DEL TABLERO: ${c.mystery.suspects.map((s) => `${s.name} (${s.desc})`).join('; ')}.\nCULPABLE (secreto, nunca lo reveles): ${c.mystery.culprit}.`;
+}
+
+export function turnMessages(campaign, action, { accusation } = {}) {
   const b = campaign.bible;
   const recent = campaign.log.slice(Math.max(b.summarizedUpTo, campaign.log.length - RECENT_ENTRIES));
   const context = [
@@ -97,35 +119,47 @@ export function turnMessages(campaign, action) {
     b.locations?.length ? `LUGARES: ${b.locations.join(', ')}` : '',
     b.facts.length ? `HECHOS CANÓNICOS:\n- ${b.facts.join('\n- ')}` : '',
     b.summary ? `RESUMEN DE LO OCURRIDO HASTA AHORA:\n${b.summary}` : '',
+    mysteryBlock(campaign),
     campaign.clues.length ? `PISTAS QUE EL JUGADOR YA TIENE: ${campaign.clues.join(' | ')}` : '',
     characterBlock(campaign),
     `ESCENA ACTUAL: ${campaign.scene || 'desconocida'} · Escena número ${campaign.turn + 1}`,
     `ÚLTIMOS TURNOS:\n${renderLog(recent) || '(inicio)'}`,
   ].filter(Boolean).join('\n\n');
 
+  const accusationNote = accusation
+    ? `\n\nRESULTADO DE LA ACUSACIÓN (decidido por el motor, es definitivo): el jugador acusó a ${accusation.accused}. ` +
+      (accusation.correct
+        ? 'Es CORRECTO: es el culpable. Narrá la confrontación y la confesión o prueba final.'
+        : `Es INCORRECTO: el verdadero culpable es ${accusation.culprit}. Narrá cómo el error se revela y qué consecuencias trae.`) +
+      ' No pidas tirada. Incluí "ending" con title y un epílogo de 2-3 frases en "text".'
+    : '';
   return [
     { role: 'system', content: systemPrompt(campaign) },
-    { role: 'user', content: `${context}\n\nACCIÓN DEL JUGADOR: ${action}\n\nRespondé con el JSON.` },
+    { role: 'user', content: `${context}\n\nACCIÓN DEL JUGADOR: ${action}${accusationNote}\n\nRespondé con el JSON.` },
   ];
 }
 
 export function genesisMessages(campaign) {
-  const theme = getTheme(campaign.theme);
   const ch = campaign.character;
+  const mystery = hasTheme(campaign, 'misterio');
+  const mysteryFields = mystery
+    ? `,\n "suspects":[{"name":"nombre y apellido","desc":"rol y relación con la víctima, en una frase"}] (3 a 5 sospechosos),\n "culprit":"el nombre EXACTO de uno de los sospechosos"`
+    : '';
   return [
     {
       role: 'system',
-      content: `Sos EL ORÁCULO, creador de historias de rol en solitario. Temática: ${theme.label}. ${theme.tone || ''}
+      content: `Sos EL ORÁCULO, creador de historias de rol en solitario.
+${themesIntro(campaign)}
 ${STYLE}
 Diseñá una aventura autocontenida para jugar en 20-30 escenas. Primero decidí la VERDAD OCULTA
-(qué pasa realmente, quién o qué es responsable, cómo se puede resolver o escapar) y después la apertura.
+(qué pasa realmente, quién o qué es responsable, cómo se puede resolver o escapar) y después la apertura.${mystery ? '\nComo hay un crimen: elegí al culpable entre los sospechosos, con móvil, oportunidad y las pistas que lo delatan; el secreto lo explica.' : ''}
 Integrá el trasfondo del personaje a la trama.
 Devolvé SOLO JSON:
 {"title":"título breve y evocador","premise":"2-3 frases que el jugador puede leer",
  "secret":"4-6 frases con la verdad oculta y cómo se resuelve; el jugador NO lo ve",
  "locations":["5 a 7 lugares clave"],"facts":["3-5 hechos iniciales: nombres de personajes, datos del lugar"],
  "scene":"lugar donde empieza","opening":"narración de apertura de 120-180 palabras que termina con una situación concreta",
- "suggestions":["3 acciones posibles, 2-6 palabras, en primera persona"]}`,
+ "suggestions":["3 acciones posibles, 2-6 palabras, en primera persona"]${mysteryFields}}`,
     },
     {
       role: 'user',

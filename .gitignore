@@ -1,0 +1,21 @@
+# Sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores
+.vscode/
+.idea/
+*.swp
+
+# Dependencias y registros (por si en el futuro se agregan herramientas)
+node_modules/
+*.log
+
+# Secretos: nunca subir claves al repositorio
+.env
+.env.*
+*.key
+
+# Partidas exportadas mientras probás (son tuyas, no del código)
+quimera-*.json

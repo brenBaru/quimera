@@ -1,7 +1,17 @@
 # Quimera
 
 App de juegos de rol y "elegí tu propia aventura" donde **el Oráculo** (una IA) hace de director de juego.
-Este es el **MVP**: modo solitario, temática Terror, motor de dados y atributos, guardado automático e instalable en el celular.
+**Versión 2**: modo solitario con cuatro temáticas que se pueden mezclar (hasta 3 por partida), motor de dados y atributos, guardado automático e instalable en el celular.
+
+| Temática | Mecánica (la maneja el motor) | Estética |
+|---|---|---|
+| Terror | Cordura (a 0 perdés la cabeza) y Linterna | Máquina de escribir, negro y rojo |
+| Supervivencia | Raciones y agua se gastan solas cada 3 escenas; sin ellas perdés vida | Tierra, oliva y naranja |
+| Murder mystery | Tablero de sospechosos; el culpable se fija al crear la historia y la acusación la resuelve el motor (una sola) | Ciruela y malva, serif clásica |
+| Ciencia ficción | Energía para traje y equipo | Terminal verde agua |
+
+La primera temática elegida es la principal y define la estética; las otras suman sus mecánicas a la historia.
+Para instalar una versión nueva sobre tu repositorio, seguí el Paso 10 de `GUIA.md`.
 
 ## Probarla en tu computadora
 
@@ -46,13 +56,13 @@ js/app.js                                  Interfaz (pantallas, eventos, animaci
 js/storage.js                              Guardado automático (IndexedDB) y exportar/importar partidas
 js/engine/dice.js                          Dados (d20 + atributo vs. dificultad; 20 crítico, 1 pifia)
 js/engine/rules.js                         Personaje, atributos y validación de efectos (la IA propone, el motor decide)
-js/engine/themes.js                        Módulos de temática (Terror habilitado; el resto declarado)
+js/engine/themes.js                        Módulos de temática y mezcla (Terror, Supervivencia, Murder mystery, Ciencia ficción)
 js/engine/campaign.js                      Modelo de partida y registro de eventos
 js/oracle/providers.js                     Capa de IA intercambiable (Groq, Gemini, Ollama, otros)
 js/oracle/prompts.js                       Instrucciones del Oráculo y contrato JSON
 js/oracle/oracle.js                        Un llamado a la IA por turno, memoria y resúmenes
 js/oracle/demo.js                          Historia guionada del modo demo
-tests/engine.test.js                       Pruebas: node --test tests/*.test.js
+tests/                                     Pruebas: node --test tests/*.test.js
 ```
 
 **Decisiones clave**
@@ -64,7 +74,7 @@ tests/engine.test.js                       Pruebas: node --test tests/*.test.js
 
 ## Próximos pasos
 
-1. Más temáticas como módulos (Supervivencia con recursos, Murder mystery con tablero de pistas, Ciencia ficción con su skin de terminal) y mezcla de hasta 3.
+1. ~~Más temáticas y mezcla de hasta 3~~ (hecho en la v2). Pendientes: Fantasía, Postapocalíptico, Noir y Aventura pulp.
 2. Multijugador asincrónico con Supabase (cuentas, partidas compartidas, notificaciones "es tu turno").
 3. Subir historias propias: plantilla de aventura + importación asistida desde PDF o texto.
 4. Mapa de nodos con niebla de guerra y retratos de personaje.

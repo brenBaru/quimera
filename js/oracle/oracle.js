@@ -3,9 +3,10 @@
 
 import { chatJSON, resolveSettings, OracleError } from './providers.js';
 import { genesisMessages, turnMessages, summaryMessages, RECENT_ENTRIES } from './prompts.js';
-import { demoGenesis, demoTurn } from './demo.js';
+import { demoGenesis, demoTurn, demoAccusation } from './demo.js';
 import { check } from '../engine/dice.js';
-import { applyEffects, checkEnding, STAT_IDS } from '../engine/rules.js';
+import { applyEffects, applyUpkeep, checkEnding, resolveAccusation, normName, STAT_IDS } from '../engine/rules.js';
+import { hasTheme } from '../engine/themes.js';
 import { addLog, addFacts } from '../engine/campaign.js';
 
 const TIMEOUT_MS = 90_000;
@@ -46,8 +47,24 @@ export async function genesis(campaign, settings) {
   addFacts(campaign, strList(r.facts, 6, 160));
   campaign.scene = str(r.scene, 60);
   campaign.suggestions = strList(r.suggestions, 3, 60);
+  if (hasTheme(campaign, 'misterio')) setupMystery(campaign, r);
   addLog(campaign, { t: 'oracle', text: opening });
   return campaign;
+}
+
+/** Guarda sospechosos y culpable. Si la IA no eligió un culpable válido, el motor lo fija y lo agrega al secreto. */
+function setupMystery(campaign, r) {
+  const suspects = (Array.isArray(r.suspects) ? r.suspects : [])
+    .map((x) => (typeof x === 'string' ? { name: str(x, 60), desc: '' } : { name: str(x?.name, 60), desc: str(x?.desc, 160) }))
+    .filter((x) => x.name)
+    .slice(0, 6);
+  if (suspects.length < 2) throw new OracleError('El Oráculo no armó bien a los sospechosos. Reintentá.');
+  let culprit = suspects.find((x) => normName(x.name) === normName(r.culprit))?.name;
+  if (!culprit) {
+    culprit = suspects[0].name;
+    campaign.bible.secret += ` El culpable del crimen es ${culprit}.`;
+  }
+  campaign.mystery = { suspects, culprit, accused: null };
 }
 
 /**
@@ -85,12 +102,12 @@ export async function playTurn(campaign, action, settings) {
   addLog(campaign, { t: 'oracle', text: narration });
 
   const { applied } = applyEffects(campaign, effects);
-  if (applied.length) addLog(campaign, { t: 'effects', items: applied });
-
   addFacts(campaign, strList(r.facts, 4, 160));
   if (str(r.scene, 60)) campaign.scene = str(r.scene, 60);
   campaign.suggestions = strList(r.suggestions, 3, 60);
   campaign.turn += 1;
+  applied.push(...applyUpkeep(campaign));
+  if (applied.length) addLog(campaign, { t: 'effects', items: applied });
 
   // El motor manda: muerte y locura las decide él. Los finales narrativos los propone la IA.
   const forced = checkEnding(campaign);
@@ -127,4 +144,36 @@ export async function maybeSummarize(campaign, settings) {
     /* si falla, se reintenta en el próximo turno */
   }
   return false;
+}
+
+/**
+ * Acusación del misterio: el motor decide si es correcta (contra el culpable fijado al inicio)
+ * y el Oráculo solo narra el desenlace. Siempre termina la partida.
+ */
+export async function accuse(campaign, suspectName, settings) {
+  if (campaign.status !== 'activa') throw new OracleError('Esta partida ya terminó.', { retryable: false });
+  // Se resuelve sobre una copia para no gastar la acusación si la IA falla.
+  const probe = { ...campaign, mystery: { ...campaign.mystery } };
+  const result = resolveAccusation(probe, suspectName);
+  const action = `Acuso a ${result.accused}.`;
+  const r = isDemo(settings)
+    ? demoAccusation(campaign, result)
+    : await ask(settings, turnMessages(campaign, action, { accusation: result }));
+
+  campaign.mystery.accused = result.accused;
+  const start = campaign.log.length;
+  addLog(campaign, { t: 'player', text: action });
+  addLog(campaign, { t: 'oracle', text: str(r.narration) || str(r.success?.narration) || (result.correct ? 'Las piezas encajan.' : 'Te equivocaste.') });
+  const e = r.ending && typeof r.ending === 'object' ? r.ending : {};
+  const ending = {
+    kind: result.correct ? 'victoria' : 'tragedia',
+    title: result.correct ? 'Caso resuelto' : 'Acusaste a la persona equivocada',
+    text: str(e.text, 800) || (result.correct ? `${result.culprit} era culpable.` : `El culpable era ${result.culprit}.`),
+  };
+  campaign.turn += 1;
+  campaign.status = 'terminada';
+  campaign.ending = ending;
+  campaign.suggestions = [];
+  addLog(campaign, { t: 'ending', ...ending });
+  return campaign.log.slice(start);
 }
