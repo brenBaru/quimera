@@ -7,11 +7,11 @@ import { demoGenesis, demoTurn, demoAccusation } from './demo.js';
 import { check } from '../engine/dice.js';
 import { applyEffects, applyUpkeep, checkEnding, resolveAccusation, normName, STAT_IDS } from '../engine/rules.js';
 import { hasTheme } from '../engine/themes.js';
-import { addLog, addFacts } from '../engine/campaign.js';
+import { addLog, addFacts, MIN_SCENES_PER_CHAPTER } from '../engine/campaign.js';
 
 const TIMEOUT_MS = 90_000;
 
-function str(v, max = 3000) {
+function str(v, max = 6000) {
   return typeof v === 'string' ? v.trim().slice(0, max) : '';
 }
 function strList(v, n, max = 80) {
@@ -41,15 +41,36 @@ export async function genesis(campaign, settings) {
   const opening = str(r.opening) || str(r.narration);
   if (!opening) throw new OracleError('El Oráculo no pudo crear la historia. Reintentá.');
   campaign.title = str(r.title, 80) || 'Historia sin título';
-  campaign.bible.premise = str(r.premise, 600);
+  campaign.bible.premise = str(r.premise, 800);
+  campaign.bible.prologue = str(r.prologue, 6000);
+  campaign.bible.acts = (Array.isArray(r.acts) ? r.acts : [])
+    .map((a) => ({ title: str(a?.title, 70), goal: str(a?.goal, 300) }))
+    .filter((a) => a.title)
+    .slice(0, 5);
   campaign.bible.secret = str(r.secret, 1500);
   campaign.bible.locations = strList(r.locations, 8, 60);
   addFacts(campaign, strList(r.facts, 6, 160));
   campaign.scene = str(r.scene, 60);
   campaign.suggestions = strList(r.suggestions, 3, 60);
   if (hasTheme(campaign, 'misterio')) setupMystery(campaign, r);
+  if (campaign.bible.prologue) addLog(campaign, { t: 'prologue', text: campaign.bible.prologue });
+  if (campaign.bible.acts.length) addLog(campaign, { t: 'chapter', n: 1, title: campaign.bible.acts[0].title });
   addLog(campaign, { t: 'oracle', text: opening });
   return campaign;
+}
+
+/**
+ * Pasa al capítulo siguiente si la IA lo pide y el motor lo permite:
+ * un mínimo de escenas por capítulo (para que no se apure) y nunca más allá del último.
+ */
+export function advanceChapter(campaign) {
+  const acts = campaign.bible.acts || [];
+  if (!acts.length || campaign.chapter >= acts.length - 1) return false;
+  if (campaign.turn - (campaign.chapterStartTurn || 0) < MIN_SCENES_PER_CHAPTER) return false;
+  campaign.chapter += 1;
+  campaign.chapterStartTurn = campaign.turn;
+  addLog(campaign, { t: 'chapter', n: campaign.chapter + 1, title: acts[campaign.chapter].title });
+  return true;
 }
 
 /** Guarda sospechosos y culpable. Si la IA no eligió un culpable válido, el motor lo fija y lo agrega al secreto. */
@@ -84,6 +105,7 @@ export async function playTurn(campaign, action, settings) {
   let narration = str(r.narration);
   let effects = Array.isArray(r.effects) ? r.effects : [];
   let ending = r.ending || null;
+  let chapterDone = r.chapter_complete === true;
 
   const c = r.check;
   const stat = c && String(c.stat || '').toLowerCase();
@@ -96,6 +118,7 @@ export async function playTurn(campaign, action, settings) {
     narration = str(branch?.narration) || narration;
     effects = Array.isArray(branch?.effects) ? branch.effects : effects;
     ending = branch?.ending || ending;
+    if (branch?.chapter_complete === true) chapterDone = true;
   }
 
   if (!narration) narration = 'El silencio se estira. Nada parece cambiar… todavía.';
@@ -108,6 +131,7 @@ export async function playTurn(campaign, action, settings) {
   campaign.turn += 1;
   applied.push(...applyUpkeep(campaign));
   if (applied.length) addLog(campaign, { t: 'effects', items: applied });
+  if (chapterDone) advanceChapter(campaign);
 
   // El motor manda: muerte y locura las decide él. Los finales narrativos los propone la IA.
   const forced = checkEnding(campaign);

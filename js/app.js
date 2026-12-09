@@ -3,7 +3,7 @@
 import { icons } from './ui/icons.js';
 import { THEMES, MAX_THEMES, getTheme, campaignThemes, resourceDefs, hasMechanic, themeLabel } from './engine/themes.js';
 import { STATS, ARCHETYPES, getArchetype, adjustStat, pointsLeft, hpMax, sanityMax, createCharacter, MIN_CLUES_TO_ACCUSE } from './engine/rules.js';
-import { createCampaign, addLog } from './engine/campaign.js';
+import { createCampaign, addLog, NARRATION } from './engine/campaign.js';
 import { rollDie, OUTCOME_LABEL } from './engine/dice.js';
 import { genesis, playTurn, maybeSummarize, accuse } from './oracle/oracle.js';
 import { PROVIDERS, resolveSettings, testConnection } from './oracle/providers.js';
@@ -30,7 +30,19 @@ const ui = {
   testResult: null,
   confirmDelete: null,
   confirmAccuse: null,
+  scrollTop: false, // al empezar una partida, mostrar el prólogo desde arriba
 };
+
+/** Texto del Oráculo en párrafos (separados por línea en blanco). */
+function paragraphs(text) {
+  return String(text || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
+}
+
+function narrationSeg(current, action) {
+  return `<div class="seg three">${Object.entries(NARRATION).map(([id, n]) =>
+    `<button aria-pressed="${id === current}" data-action="${action}" data-id="${id}">${esc(n.label)}</button>`).join('')}</div>
+    <span class="help">${esc(NARRATION[current].help)} (${NARRATION[current].words[0]}-${NARRATION[current].words[1]} palabras por escena)</span>`;
+}
 
 const SKIN_COLOR = { 'theme-terror': '#0b0a0a', 'theme-scifi': '#061214', 'theme-superv': '#11130e', 'theme-misterio': '#14111a' };
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -134,6 +146,7 @@ function newDraft() {
   return {
     themes: ['terror'],
     rulesMode: 'estricto',
+    narration: 'normal',
     seed: '',
     seedPlaceholder: pick(THEMES.terror.seedExamples),
     name: '',
@@ -179,6 +192,10 @@ function viewNew() {
           <button aria-pressed="${d.rulesMode === 'estricto'}" data-action="rules" data-id="estricto">Estricto (dados)</button>
         </div>
         <span class="help">${d.rulesMode === 'estricto' ? 'La app tira los dados en cada acción con riesgo.' : 'Pocas tiradas, solo en momentos decisivos.'}</span>
+      </div>
+      <div class="stack">
+        <span class="label">Extensión de la narración</span>
+        ${narrationSeg(d.narration, 'narration')}
       </div>
     </main>
     <div class="footer-bar"><button class="btn btn-primary btn-block" data-action="to-character">Siguiente: tu personaje</button></div>
@@ -227,8 +244,12 @@ function renderEntry(e, i, log) {
     case 'oracle': {
       const prev = log[i - 1];
       const speaker = !prev || prev.t === 'player' ? '<div class="speaker">El Oráculo</div>' : '';
-      return `${speaker}<p class="entry-oracle${e.setup ? ' setup' : ''}">${esc(e.text)}</p>`;
+      return `${speaker}<div class="entry-oracle${e.setup ? ' setup' : ''}">${paragraphs(e.text)}</div>`;
     }
+    case 'prologue':
+      return `<section class="prologue" aria-label="Prólogo"><div class="label">Prólogo</div>${paragraphs(e.text)}</section>`;
+    case 'chapter':
+      return `<div class="chapter-card" role="heading" aria-level="2"><span>Capítulo ${e.n}</span><strong>${esc(e.title)}</strong></div>`;
     case 'player':
       return `<div class="entry-player">${esc(e.text)}</div>`;
     case 'roll': {
@@ -285,7 +306,7 @@ function viewGame() {
   return `<div class="game">
     <header class="topbar">
       <button class="icon-btn" data-action="home" aria-label="Volver a la mesa">${icons.back}</button>
-      <div class="game-title"><strong>${esc(c.title)}</strong><span>Escena ${c.turn + 1}${c.scene ? ' · ' + esc(c.scene) : ''} · Guardado</span></div>
+      <div class="game-title"><strong>${esc(c.title)}</strong><span>${c.bible.acts?.length ? `Cap. ${c.chapter + 1} · ` : ''}Escena ${c.turn + 1}${c.scene ? ' · ' + esc(c.scene) : ''} · Guardado</span></div>
       ${c.mystery && active ? `<button class="icon-btn bordered" data-action="sheet" aria-label="Tablero de sospechosos">${icons.board}</button>` : ''}
       <button class="icon-btn" data-action="sheet" aria-label="Personaje, inventario y opciones">${icons.menu}</button>
     </header>
@@ -319,6 +340,7 @@ function viewSheet() {
       <div class="stack"><span class="label">Inventario</span>
         ${c.inventory.length ? `<ul>${c.inventory.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<span class="small muted">Nada.</span>'}</div>
       ${viewBoard()}
+      ${viewStory()}
       <div class="stack"><span class="label">Pistas</span>
         ${c.clues.length ? `<ul>${c.clues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<span class="small muted">Todavía ninguna.</span>'}</div>
       ${c.bible.premise ? `<div class="stack"><span class="label">Premisa</span><span class="small">${esc(c.bible.premise)}</span></div>` : ''}
@@ -347,6 +369,18 @@ function viewBoard() {
       ${can ? `<button class="btn ${ui.confirmAccuse === x.name ? 'btn-primary' : ''}" style="min-height:40px;padding:0 12px;font-size:13px" data-action="accuse" data-name="${esc(x.name)}">${ui.confirmAccuse === x.name ? '¿Seguro?' : 'Acusar'}</button>` : ''}
     </div>`).join('')}</div>
     <span class="help">${note}</span></div>`;
+}
+
+function viewStory() {
+  const c = ui.campaign;
+  const b = c.bible;
+  const acts = b.acts || [];
+  return `<div class="stack"><span class="label">Historia</span>
+    ${acts.length ? `<span class="small">Capítulo ${c.chapter + 1} de ${acts.length}: <b>${esc(acts[c.chapter].title)}</b></span>` : ''}
+    ${b.prologue ? `<details class="story-details"><summary>Releer el prólogo</summary>${paragraphs(b.prologue)}</details>` : ''}
+    ${b.summary ? `<details class="story-details"><summary>Lo que pasó hasta ahora</summary>${paragraphs(b.summary)}</details>` : ''}
+    ${c.status === 'activa' ? `<span class="small muted" style="margin-top:4px">Extensión de la narración</span>${narrationSeg(c.narration || 'normal', 'narration-game')}` : ''}
+  </div>`;
 }
 
 function viewSettings() {
@@ -407,7 +441,7 @@ function render() {
   $app.innerHTML = (VIEWS[ui.view] || viewHome)() + viewThreshold();
   if (ui.view === 'game') {
     const log = document.getElementById('log');
-    if (log) log.scrollTop = log.scrollHeight;
+    if (log) log.scrollTop = ui.scrollTop ? 0 : log.scrollHeight;
     autosize(document.getElementById('action'));
   }
 }
@@ -425,6 +459,7 @@ async function openCampaign(id) {
   ui.campaign = c;
   ui.error = null;
   ui.input = '';
+  ui.scrollTop = false;
   go('game');
 }
 
@@ -444,7 +479,7 @@ async function crossThreshold() {
   const start = Date.now();
   try {
     const character = createCharacter({ name: d.name, archetypeId: d.archetype, stats: d.stats, background: d.background, backgroundQuestion: d.bgQuestion });
-    const campaign = createCampaign({ themes: d.themes, rulesMode: d.rulesMode, seed: d.seed, character });
+    const campaign = createCampaign({ themes: d.themes, narration: d.narration, rulesMode: d.rulesMode, seed: d.seed, character });
     await genesis(campaign, ui.settings);
     await store.saveCampaign(campaign);
     // Que la transición se vea aunque la IA responda rapidísimo.
@@ -455,6 +490,7 @@ async function crossThreshold() {
     ui.input = '';
     ui.error = null;
     ui.threshold = { state: 'loading', leaving: true };
+    ui.scrollTop = true;
     ui.view = 'game';
     history.replaceState({ view: 'game' }, '');
     render();
@@ -467,6 +503,7 @@ async function crossThreshold() {
 
 async function sendAction(text) {
   const c = ui.campaign;
+  ui.scrollTop = false;
   const action = String(text || '').trim();
   if (!action || ui.busy || c.status !== 'activa') return;
   ui.busy = true;
@@ -544,6 +581,13 @@ const actions = {
     render();
   },
   rules: (el) => { ui.draft.rulesMode = el.dataset.id; render(); },
+  narration: (el) => { ui.draft.narration = el.dataset.id; render(); },
+  'narration-game': async (el) => {
+    ui.campaign.narration = el.dataset.id;
+    await save();
+    toast(`Narración: ${NARRATION[el.dataset.id].label}. Se nota desde la próxima escena.`);
+    render();
+  },
   'to-character': () => {
     const d = ui.draft;
     // La pregunta de trasfondo sale de la temática principal; se mantiene si no cambió.

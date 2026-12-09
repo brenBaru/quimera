@@ -1,7 +1,13 @@
 # Quimera
 
 App de juegos de rol y "elegí tu propia aventura" donde **el Oráculo** (una IA) hace de director de juego.
-**Versión 2**: modo solitario con cuatro temáticas que se pueden mezclar (hasta 3 por partida), motor de dados y atributos, guardado automático e instalable en el celular.
+**Versión 3**: modo solitario con cuatro temáticas que se pueden mezclar (hasta 3 por partida), **modo historia** (prólogo, capítulos y narración extensa), motor de dados y atributos, guardado automático e instalable en el celular.
+
+**Modo historia (v3)**
+- **Prólogo**: antes de la primera escena, 300-450 palabras que presentan el mundo, lo que pasó antes, los personajes importantes y por qué tu personaje está ahí.
+- **Capítulos**: cada historia tiene 3 actos con un objetivo oculto. Cuando lo cumplís, aparece la portada del capítulo siguiente. El motor exige un mínimo de 3 escenas por capítulo para que la IA no apure la trama.
+- **Extensión de la narración**: Breve (80-140 palabras), Normal (180-280) o Novela (300-450), con párrafos y diálogos. Se elige al crear la aventura y se puede cambiar en cualquier momento desde el menú ☰.
+- **Memoria**: el prólogo y el capítulo actual viajan en cada turno; el menú ☰ permite releer el prólogo y el resumen de lo que pasó.
 
 | Temática | Mecánica (la maneja el motor) | Estética |
 |---|---|---|

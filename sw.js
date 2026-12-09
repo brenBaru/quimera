@@ -1,7 +1,7 @@
 // Service worker: guarda la app en el celular para que abra rápido y funcione sin conexión
 // (el modo demo y las partidas guardadas andan offline; el Oráculo con IA necesita internet).
 
-const VERSION = 'quimera-v2';
+const VERSION = 'quimera-v3';
 const SHELL = [
   './',
   'index.html',

@@ -146,7 +146,7 @@ Consejos:
 - Para ver el historial: `git log --oneline`.
 - **Las partidas no viven en Git**: quedan guardadas en cada dispositivo. Para pasarlas de uno a otro, usá **Exportar** e **Importar partida**.
 
-## Paso 10 · Instalar una versión nueva que te paso (por ejemplo, la v2)
+## Paso 10 · Instalar una versión nueva que te paso (v2, v3…)
 
 Cuando te entregue un zip con una versión nueva, no hace falta crear nada de nuevo: se reemplazan los archivos y se sube como un cambio más.
 
@@ -159,16 +159,17 @@ Cuando te entregue un zip con una versión nueva, no hace falta crear nada de nu
    ```bash
    git status
    ```
-   Te tiene que listar los archivos modificados y los nuevos (en la v2: `tests/themes.test.js`).
+   Te tiene que listar los archivos modificados y los nuevos. En la v3 aparecen 9 modificados y uno nuevo: `tests/story.test.js`.
 4. **Probá en local** como en el Paso 3. Si querés correr las pruebas automáticas y tenés Node.js: `node --test tests/*.test.js` (tienen que decir `fail 0`).
 5. **Guardá y subí:**
    ```bash
    git add .
-   git commit -m "v2: Supervivencia, Murder mystery, Ciencia ficción y mezcla de hasta 3 temáticas"
+   git commit -m "v3: modo historia (prólogo, capítulos y extensión de la narración)"
    git push
    ```
 6. **Actualizá el celular:** esperá 1-2 minutos, cerrá Quimera del todo (sacala de las apps recientes) y volvé a abrirla. Si sigue la versión vieja, repetí una vez más: la app guarda una copia para funcionar sin conexión y se actualiza al segundo arranque.
-7. **Tus partidas y tu clave de Groq se mantienen**: están guardadas en el dispositivo y la v2 lee las partidas de la v1 sin problemas.
+7. **Tus partidas y tu clave de Groq se mantienen**: están guardadas en el dispositivo y cada versión lee las partidas de las anteriores.
+   (En la v3, las partidas que ya empezaste no tienen prólogo ni capítulos, pero sí podés subirles la extensión de la narración desde el menú ☰.)
 
 > Si alguna vez algo sale mal después de actualizar, podés volver a la versión anterior: `git log --oneline` muestra los commits; `git revert HEAD` deshace el último y después `git push`.
 
@@ -182,6 +183,6 @@ Cuando te entregue un zip con una versión nueva, no hace falta crear nada de nu
 | `rejected … fetch first` | El repositorio de GitHub tiene algo que tu compu no (por ejemplo, creaste un README allá). Corré `git pull --rebase origin main` y después `git push`. |
 | La dirección de Pages da error 404 | Esperá 2 minutos; revisá que en Settings → Pages esté **main / (root)** y que `index.html` esté en la raíz del repositorio, no dentro de otra carpeta. |
 | "La clave de API no es válida" | Volvé a copiarla de console.groq.com (o creá una nueva) y pegala sin espacios. |
-| "Se alcanzó el límite gratuito" | Esperá uno o dos minutos y tocá **Reintentar**. No se cobra nada. |
+| "Se alcanzó el límite gratuito" | Esperá uno o dos minutos y tocá **Reintentar**. No se cobra nada. Si te pasa seguido con la extensión **Novela**, bajala a **Normal** desde el menú ☰ o probá el modelo `openai/gpt-oss-20b` en Ajustes (más cupo por minuto). |
 | Después de actualizar sigo viendo la versión vieja | Cerrá la app del todo y abrila de nuevo (dos veces si hace falta). En la compu: `Ctrl + Shift + R`. |
 | "El modelo no existe" | Groq cambió sus modelos: en Ajustes escribí otro de su lista (por ejemplo `openai/gpt-oss-20b`). |

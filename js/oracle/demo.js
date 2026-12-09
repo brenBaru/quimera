@@ -30,6 +30,16 @@ export function demoGenesis(campaign) {
       'El helicóptero vuelve a buscarte en 12 horas.',
       `${ch.name} llegó con: ${campaign.inventory.join(', ')}.`,
     ],
+    prologue:
+      'Hace dieciocho meses, la base Vigía fue levantada sobre el hielo de la Tierra de la Reina Maud con una sola misión: perforar hasta el lago subglacial que los satélites llamaban "la Ventana". Seis personas firmaron contratos de un año. La directora, Irene Sosa, había pasado media vida esperando ese permiso.\n\n' +
+      'Durante meses, los informes fueron aburridos y puntuales: temperatura, profundidad, consumo de combustible. Hasta que, a los 400 metros, el taladro atravesó una cavidad llena de aire. Aire que no tendría que estar ahí. El último informe oficial dice solo: "Hallazgo inesperado. Suspendemos perforación. Detalles a continuación". Los detalles nunca llegaron.\n\n' +
+      'Hace tres días, Vigía dejó de transmitir. Antes del silencio, la estación McMurdo captó una llamada de radio de apenas once segundos: una voz de hombre, tranquila, que pedía que no mandaran a nadie. El geólogo Bruno Ledesma figura en la planilla como el operador de turno. El técnico Raúl Paz no aparece en ninguna grabación desde hace una semana.\n\n' +
+      'Nadie más quiso ir. Vos aceptaste el vuelo de suministros porque conocés el protocolo de estas bases, porque la paga es triple y porque, después de lo que perdiste, el silencio del hielo te pareció un lugar razonable para estar. El piloto te dejó una radio, una ventana de doce horas y un consejo que no pediste: "Si algo te habla, no contestes".',
+    acts: [
+      { title: 'El silencio de Vigía', goal: 'Entrar a la base y descubrir que alguien desarmó la radio a propósito.' },
+      { title: 'La voz del hielo', goal: 'Averiguar qué encontró la perforación y quién está encerrado en el módulo C.' },
+      { title: 'La ventana', goal: 'Escapar de la base o destruir lo que despertó.' },
+    ],
     scene: 'Hangar',
     opening:
       `El helicóptero se aleja y el viento se traga el ruido de las aspas. Quedás frente al hangar de la estación Vigía, ` +
@@ -111,6 +121,7 @@ const BEATS = [
     },
     suggestions: ['Respondo por el handy', 'Busco los fusibles', 'Voy hacia el laboratorio'],
     facts: ['La radio de Comunicaciones fue desarmada; faltan los fusibles.'],
+    chapter_complete: true,
   },
   {
     scene: 'Laboratorio',
@@ -169,6 +180,7 @@ const BEATS = [
       effects: [{ type: 'hp', amount: -2 }, { type: 'condition_add', name: 'Quemadura' }],
     },
     suggestions: ['Corro a la radio del hangar', 'Sobrecargo el módulo C', 'Vuelvo por Irene'],
+    chapter_complete: true,
     facts: ['El generador puede alimentar la radio o sobrecargar el módulo C.'],
   },
   {
@@ -210,7 +222,7 @@ const FINAL = {
 
 export function demoTurn(campaign, action) {
   const beat = BEATS[campaign.turn] || FINAL;
-  const common = { suggestions: beat.suggestions || [], facts: beat.facts || [], scene: beat.scene || campaign.scene, ending: beat.ending || null };
+  const common = { suggestions: beat.suggestions || [], facts: beat.facts || [], scene: beat.scene || campaign.scene, ending: beat.ending || null, chapter_complete: !!beat.chapter_complete };
   if (!beat.setup) return { narration: beat.narration, effects: beat.effects || [], ...common };
   return {
     setup: `${beat.setup}`,

@@ -6,13 +6,21 @@ import { THEMES, MAX_THEMES } from './themes.js';
 
 export const SAVE_VERSION = 1;
 
+/** Extensión de cada narración del Oráculo (en palabras). Se puede cambiar en medio de la partida. */
+export const NARRATION = {
+  breve: { label: 'Breve', words: [80, 140], help: 'Respuestas cortas, ritmo rápido.' },
+  normal: { label: 'Normal', words: [180, 280], help: 'Varios párrafos, con diálogos y ambiente.' },
+  novela: { label: 'Novela', words: [300, 450], help: 'Como leer un libro: escenas largas y detalladas.' },
+};
+export const MIN_SCENES_PER_CHAPTER = 3;
+
 function uid() {
   const a = new Uint8Array(8);
   globalThis.crypto.getRandomValues(a);
   return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function createCampaign({ themes, theme, rulesMode, seed, character }) {
+export function createCampaign({ themes, theme, rulesMode, seed, character, narration }) {
   const now = Date.now();
   let ids = (Array.isArray(themes) ? themes : [theme || 'terror']).filter((id) => THEMES[id]?.enabled);
   ids = [...new Set(ids)].slice(0, MAX_THEMES);
@@ -29,6 +37,9 @@ export function createCampaign({ themes, theme, rulesMode, seed, character }) {
     themes: ids,
     rulesMode: rulesMode === 'narrativo' ? 'narrativo' : 'estricto',
     seed: (seed || '').trim().slice(0, 400),
+    narration: NARRATION[narration] ? narration : 'normal',
+    chapter: 0, // índice del acto actual en bible.acts
+    chapterStartTurn: 0,
     character,
     inventory: items,
     clues: [],
@@ -36,6 +47,8 @@ export function createCampaign({ themes, theme, rulesMode, seed, character }) {
     mystery: null, // { suspects: [{name, desc}], culprit, accused } — el culpable nunca se muestra
     bible: {
       premise: '',
+      prologue: '', // introducción larga que el jugador lee antes de empezar
+      acts: [], // [{ title, goal }] estructura en capítulos; el objetivo no se muestra
       secret: '', // la verdad oculta: nunca se muestra en la interfaz
       locations: [],
       facts: [],
@@ -84,7 +97,11 @@ export function normalizeCampaign(obj) {
     clues: Array.isArray(obj.clues) ? obj.clues : [],
     suggestions: Array.isArray(obj.suggestions) ? obj.suggestions : [],
     mystery: obj.mystery || null,
+    narration: NARRATION[obj.narration] ? obj.narration : 'normal',
+    chapter: Number.isInteger(obj.chapter) ? obj.chapter : 0,
+    chapterStartTurn: Number.isInteger(obj.chapterStartTurn) ? obj.chapterStartTurn : 0,
   };
+  c.bible = { prologue: '', acts: [], facts: [], summary: '', summarizedUpTo: 0, locations: [], ...(obj.bible || {}) };
   if (!Array.isArray(c.themes) || !c.themes.length) c.themes = [c.theme || 'terror'];
   c.themes = c.themes.filter((id) => THEMES[id]?.enabled).slice(0, MAX_THEMES);
   if (!c.themes.length) c.themes = ['terror'];
